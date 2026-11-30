@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chasing Feathers — CluckCorp Plant #4 Cleanup</title>
+  </head>
+  <body>
+    <div id="game-root">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Crosshair -->
+      <div id="crosshair" class="hidden">
+        <div class="crosshair-dot"></div>
+        <div class="crosshair-ring"></div>
+      </div>
+
+      <!-- Top-Left: Zone & OSHA Status -->
+      <div id="hud-top-left" class="hud-panel hidden">
+        <div class="hud-header-row">
+          <span class="badge-corp">CLUCKCORP PLANT #4</span>
+          <span id="osha-badge" class="badge-osha">OSHA VIOLATIONS: 47</span>
+        </div>
+        <div id="zone-name" class="zone-title">Zone 1: Loading Dock &amp; Silo #7</div>
+        <div class="progress-block">
+          <div class="progress-label-row">
+            <span>ZONE CLEAN</span>
+            <span id="zone-pct">0.0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="zone-bar" class="progress-fill"></div>
+          </div>
+        </div>
+        <div class="progress-block compact">
+          <div class="progress-label-row">
+            <span>TOTAL FACILITY</span>
+            <span id="facility-pct">0.0%</span>
+          </div>
+          <div class="progress-track small">
+            <div id="facility-bar" class="progress-fill accent"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top-Center: PA System Ticker -->
+      <div id="pa-banner" class="hidden">
+        <div class="pa-icon">📢 PA</div>
+        <div id="pa-text" class="pa-text"></div>
+      </div>
+
+      <!-- Top-Right: Economy & Cash -->
+      <div id="hud-top-right" class="hud-panel hidden">
+        <div class="cash-row">
+          <span class="cash-symbol">$</span>
+          <span id="cash-display" class="cash-amount">0</span>
+        </div>
+        <div class="sub-metrics">
+          <span id="rate-display" class="metric-pill">+$0/s</span>
+          <span id="processor-badge" class="metric-pill gold">$1/feather · Raw</span>
+        </div>
+        <div id="active-tool-badge" class="tool-badge">Tool: HR Lint Roller</div>
+      </div>
+
+      <!-- Center Interaction Prompt -->
+      <div id="interact-prompt" class="hidden"></div>
+
+      <!-- Floating Cash Popups Container -->
+      <div id="cash-popups"></div>
+
+      <!-- Bottom-Left: Hopper & Controls -->
+      <div id="hud-bottom-left" class="hud-panel hidden">
+        <div class="hopper-header">
+          <span id="hopper-label">FEATHER HOPPER</span>
+          <span id="hopper-count">0 / 50</span>
+        </div>
+        <div class="progress-track hopper-track">
+          <div id="hopper-bar" class="progress-fill hopper-fill"></div>
+        </div>
+        <div id="hopper-full-alert" class="hopper-alert hidden">
+          HOPPER FULL — RETURN TO GREEN INTAKE CHUTE!
+        </div>
+        <div id="uplink-badge" class="uplink-badge hidden">
+          ⚡ PNEUMATIC UPLINK ACTIVE (AUTO-CASH)
+        </div>
+      </div>
+
+      <!-- Bottom-Right: Hotkeys & Quick Zone Bar -->
+      <div id="hud-bottom-right" class="hud-panel hidden">
+        <div class="hotkey-grid">
+          <span class="hk"><kbd>LMB</kbd> Sweep</span>
+          <span class="hk"><kbd>Tab</kbd> Shop</span>
+          <span class="hk" id="hk-zamboni"><kbd>E</kbd> Zamboni</span>
+          <span class="hk" id="hk-chute"><kbd>Q</kbd> Drop Chute</span>
+          <span class="hk"><kbd>R</kbd> Radar</span>
+          <span class="hk"><kbd>M</kbd> Mute</span>
+        </div>
+        <div id="zone-tabs" class="zone-tabs"></div>
+      </div>
+
+      <!-- Upgrade Shop Modal -->
+      <div id="shop-modal" class="modal-backdrop hidden">
+        <div class="modal-card shop-card">
+          <div class="modal-header">
+            <div>
+              <div class="modal-eyebrow">CLUCKCORP INTERNAL REQUISITION PORTAL</div>
+              <h2>Sanitation Upgrade Kiosk</h2>
+            </div>
+            <div class="shop-header-right">
+              <div class="shop-cash">Balance: $<span id="shop-cash-val">0</span></div>
+              <button id="shop-close-btn" class="btn-secondary">Resume [Tab]</button>
+            </div>
+          </div>
+          <div class="shop-tabs">
+            <button class="shop-tab active" data-tab="tools">🧹 Tools</button>
+            <button class="shop-tab" data-tab="gear">🎒 Gear &amp; Zamboni</button>
+            <button class="shop-tab" data-tab="processing">🏭 Baling Press</button>
+            <button class="shop-tab" data-tab="automation">🤖 Automation</button>
+            <button class="shop-tab" data-tab="zones">🚪 Factory Zones</button>
+          </div>
+          <div id="shop-content" class="shop-grid"></div>
+        </div>
+      </div>
+
+      <!-- Title / Pause Overlay -->
+      <div id="start-overlay" class="modal-backdrop">
+        <div class="modal-card title-card">
+          <div class="hazard-stripe"></div>
+          <div class="title-body">
+            <div class="modal-eyebrow">CLUCKCORP PROCESSING PLANT #4 · INCIDENT REPORT #7-B</div>
+            <h1 class="game-title">CHASING FEATHERS</h1>
+            <p class="game-subtitle">
+              At 04:12 AM, Feather Storage Silo #7 suffered an "unscheduled volumetric liberation."
+              Management's budget only covered a single-use lint roller. Every recovered feather pays
+              <strong>$1</strong>—upgrade your tools, deploy Cluck-Vac bots, press luxury pillows,
+              and ride the Feather-Zamboni to clean all 4 factory zones!
+            </p>
+            <div class="controls-preview">
+              <div><kbd>W A S D</kbd> Move &nbsp;·&nbsp; <kbd>Shift</kbd> Sprint</div>
+              <div><kbd>Mouse</kbd> Look &nbsp;·&nbsp; <kbd>Hold Left-Click</kbd> Sweep / Vacuum</div>
+              <div><kbd>Tab</kbd> or <kbd>B</kbd> Upgrade Kiosk &nbsp;·&nbsp; <kbd>R</kbd> Plume Radar</div>
+            </div>
+            <div class="title-actions">
+              <button id="play-btn" class="btn-primary">CLOCK IN &amp; START SWEEPING</button>
+              <button id="reset-save-btn" class="btn-danger hidden">Reset Save Data</button>
+            </div>
+            <div id="save-status" class="save-status"></div>
+          </div>
+          <div class="hazard-stripe"></div>
+        </div>
+      </div>
+
+      <!-- Victory Modal (100% Facility Clean) -->
+      <div id="victory-modal" class="modal-backdrop hidden">
+        <div class="modal-card title-card">
+          <div class="hazard-stripe"></div>
+          <div class="title-body">
+            <div class="modal-eyebrow">OSHA INSPECTION PASSED · 0 VIOLATIONS REMAINING</div>
+            <h1 class="game-title">PLANT #4 SPOTLESS!</h1>
+            <p class="game-subtitle">
+              Against all budgetary odds, you cleaned every single feather in CluckCorp Plant #4.
+              HR has awarded you a <strong>$5 Coffee Voucher (expired)</strong> and promoted you to
+              <em>Senior Feather Relocation Specialist</em>!
+            </p>
+            <div id="victory-stats" class="victory-stats"></div>
+            <div class="title-actions">
+              <button id="continue-btn" class="btn-primary">Keep Exploring</button>
+              <button id="encore-btn" class="btn-secondary">Silo Encore (Re-Rupture All Zones!)</button>
+            </div>
+          </div>
+          <div class="hazard-stripe"></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
