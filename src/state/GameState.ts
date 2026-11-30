@@ -1,7 +1,10 @@
 import {
   BASE_OSHA_VIOLATIONS,
+  CURRENT_SAVE_VERSION,
+  FILTER_COSTS,
   getCluckVacCost,
   getCluckVacSpeedCost,
+  getCornBaitCost,
   getPortableChuteCost,
   getPowerUpgradeCost,
   getRadiusUpgradeCost,
@@ -10,6 +13,7 @@ import {
   HOPPER_COSTS,
   PNEUMATIC_UPLINK_COST,
   POWER_BONUS_PER_LEVEL,
+  PRESTIGE_PERKS,
   PROCESSING_TIERS,
   RADIUS_BONUS_PER_LEVEL,
   SAVE_STORAGE_KEY,
@@ -20,7 +24,14 @@ import {
   ZAMBONI_UNLOCK_COST,
   ZONES,
 } from '../data/config';
-import type { ChutePosition, SavePayload, ToolDef, ZoneDef, ZoneProgress } from '../types/game';
+import type {
+  ChutePosition,
+  PrestigePerks,
+  SavePayload,
+  ToolDef,
+  ZoneDef,
+  ZoneProgress,
+} from '../types/game';
 
 export type GameEventType =
   | 'stateChanged'
@@ -31,6 +42,7 @@ export type GameEventType =
   | 'botPurchased'
   | 'ventPurchased'
   | 'chutePlaced'
+  | 'valveSealed'
   | 'paTrigger'
   | 'victory';
 
@@ -41,7 +53,12 @@ export class GameState {
   public totalEarned = 0;
   public totalFeathersCleaned = 0;
   public hopperFeathers = 0;
-  public hopperValue = 0; // accumulated raw variant-weighted value before processing multiplier
+  public hopperValue = 0;
+
+  // Filter clog (0..100%)
+  public filterClog = 0;
+  // Temporary 2x OSHA compliance surge timer (seconds)
+  public valueSurgeTimer = 0;
 
   public currentZoneId = 0;
   public toolTier = 0;
@@ -50,6 +67,8 @@ export class GameState {
   public hopperLevel = 0;
   public speedLevel = 0;
   public processingLevel = 0;
+  public filterLevel = 0;
+  public cornBaitOwned = 0;
 
   public zamboniUnlocked = false;
   public zamboniTurboLevel = 0;
@@ -61,13 +80,21 @@ export class GameState {
   public suctionVentCount = 0;
 
   public encoreCount = 0;
+  public goldenPlumePoints = 0;
+  public prestigePerks: PrestigePerks = {
+    nepotism: 0,
+    teflonNozzles: 0,
+    bionicBots: 0,
+    oshaBribery: 0,
+  };
+
   public muted = false;
   public victoryShown = false;
 
   public zones: Record<number, ZoneProgress> = {};
   public portableChutePositions: Record<number, ChutePosition[]> = {};
+  public sealedValvesByZone: Record<number, number[]> = {};
 
-  // Rolling $/sec tracker
   private recentEarnings: Array<{ time: number; amount: number }> = [];
   private listeners = new Map<GameEventType, Set<GameEventListener>>();
 
@@ -78,6 +105,7 @@ export class GameState {
   private initDefaultZones(): void {
     this.zones = {};
     this.portableChutePositions = {};
+    this.sealedValvesByZone = {};
     for (const z of ZONES) {
       this.zones[z.id] = {
         zoneId: z.id,
@@ -86,6 +114,7 @@ export class GameState {
         unlocked: z.id === 0,
       };
       this.portableChutePositions[z.id] = [];
+      this.sealedValvesByZone[z.id] = [];
     }
   }
 
@@ -116,21 +145,33 @@ export class GameState {
   }
 
   public getValuePerFeather(): number {
-    return this.getProcessingTier().valuePerFeather * (1 + this.encoreCount * 0.5);
+    const base = this.getProcessingTier().valuePerFeather;
+    const encoreMult = 1 + this.encoreCount * 0.5;
+    const perkMult = 1 + this.prestigePerks.nepotism * 0.5;
+    const surgeMult = this.valueSurgeTimer > 0 ? 2 : 1;
+    return Math.round(base * encoreMult * perkMult * surgeMult * 10) / 10;
+  }
+
+  public getFilterEfficiency(): number {
+    if (this.filterClog >= 100) return 0; // Jammed until vented with [F]
+    if (this.filterClog >= 75) return 0.45;
+    if (this.filterClog >= 50) return 0.78;
+    return 1.0;
   }
 
   public getSweepRadius(inZamboni = false): number {
     const tool = this.getCurrentTool();
-    const base = inZamboni ? Math.max(4.4, tool.baseRadius * 1.35) : tool.baseRadius;
+    const base = inZamboni ? Math.max(4.6, tool.baseRadius * 1.35) : tool.baseRadius;
     const turboBonus = inZamboni ? 1 + this.zamboniTurboLevel * 0.2 : 1;
     return base * (1 + this.radiusLevel * RADIUS_BONUS_PER_LEVEL) * turboBonus;
   }
 
   public getSweepRate(inZamboni = false): number {
     const tool = this.getCurrentTool();
-    const base = inZamboni ? Math.max(160, tool.baseRate * 2.2) : tool.baseRate;
+    const base = inZamboni ? Math.max(190, tool.baseRate * 2.1) : tool.baseRate;
     const turboBonus = inZamboni ? 1 + this.zamboniTurboLevel * 0.45 : 1;
-    return base * (1 + this.powerLevel * POWER_BONUS_PER_LEVEL) * turboBonus;
+    const filterEff = inZamboni ? Math.max(0.55, this.getFilterEfficiency()) : this.getFilterEfficiency();
+    return base * (1 + this.powerLevel * POWER_BONUS_PER_LEVEL) * turboBonus * filterEff;
   }
 
   public getHopperCapacity(inZamboni = false): number {
@@ -141,7 +182,7 @@ export class GameState {
   public getMoveSpeedMultiplier(inZamboni = false): number {
     const base = SPEED_MULTIPLIERS[Math.min(this.speedLevel, SPEED_MULTIPLIERS.length - 1)];
     if (inZamboni) {
-      return Math.max(1.55, base * 1.25) * (1 + this.zamboniTurboLevel * 0.18);
+      return Math.max(1.55, base * 1.25) * (1 + this.zamboniTurboLevel * 0.16);
     }
     return base;
   }
@@ -187,12 +228,76 @@ export class GameState {
     return Math.max(0, this.portableChutesOwned - placed);
   }
 
+  public isValveSealed(zoneId: number, valveId: number): boolean {
+    return (this.sealedValvesByZone[zoneId] ?? []).includes(valveId);
+  }
+
+  public getSealedValveCount(zoneId: number): number {
+    return (this.sealedValvesByZone[zoneId] ?? []).length;
+  }
+
+  public sealValve(zoneId: number, valveId: number): number {
+    if (!this.sealedValvesByZone[zoneId]) this.sealedValvesByZone[zoneId] = [];
+    if (this.sealedValvesByZone[zoneId].includes(valveId)) return 0;
+
+    this.sealedValvesByZone[zoneId].push(valveId);
+    const bonus = Math.round(120 * Math.pow(2.4, zoneId));
+    this.addCash(bonus, true);
+    this.emit('valveSealed', { zoneId, valveId, bonus });
+    this.checkAutoUnlocksAndVictory();
+    this.emit('stateChanged');
+    return bonus;
+  }
+
+  // ---- Filter Clog ----
+
+  public addFilterClog(feathersSwept: number, hasGrease: boolean): void {
+    if (this.filterLevel >= 5) {
+      // Lv 5 Self-Cleaning Cyclone auto-vents
+      this.filterClog = 0;
+      return;
+    }
+    const filterReduction = Math.max(0.2, 1 - this.filterLevel * 0.16);
+    const perkReduction = Math.max(0.2, 1 - this.prestigePerks.teflonNozzles * 0.2);
+    const greaseMult = hasGrease ? 2.4 : 1.0;
+    const clogGain = (feathersSwept / Math.max(25, this.getCurrentTool().baseRate * 2.2)) * 12 * greaseMult * filterReduction * perkReduction;
+    this.filterClog = Math.min(100, this.filterClog + clogGain);
+  }
+
+  public ventFilter(): boolean {
+    if (this.filterClog < 15) return false;
+    this.filterClog = 0;
+    this.emit('stateChanged');
+    return true;
+  }
+
+  public tickTimers(dt: number): void {
+    if (this.valueSurgeTimer > 0) {
+      this.valueSurgeTimer = Math.max(0, this.valueSurgeTimer - dt);
+    }
+  }
+
+  // ---- OSHA Audit Rewards & Fines ----
+
+  public applyOshaReward(baseReward: number): number {
+    const mult = 1 + this.prestigePerks.oshaBribery * 0.5;
+    const finalReward = Math.round(baseReward * mult);
+    this.addCash(finalReward, true);
+    this.valueSurgeTimer = 20; // 20s 2x feather value surge!
+    this.emit('stateChanged');
+    return finalReward;
+  }
+
+  public applyOshaFine(): number {
+    if (this.prestigePerks.oshaBribery > 0) return 0;
+    const fine = Math.min(Math.round(this.cash * 0.1), 25000);
+    this.cash = Math.max(0, this.cash - fine);
+    this.emit('stateChanged');
+    return fine;
+  }
+
   // ---- Collection & Cash ----
 
-  /**
-   * Collects feathers from sweeping. Returns the actual number of feathers accepted
-   * (clamped by hopper capacity unless Pneumatic Uplink is unlocked).
-   */
   public collectFeathers(
     count: number,
     rawVariantValue: number,
@@ -217,7 +322,6 @@ export class GameState {
       this.hopperFeathers += accepted;
       this.hopperValue += acceptedRawValue;
     } else {
-      // Instant auto-cash via Pneumatic Uplink or automation
       const earned = Math.max(1, Math.round(acceptedRawValue * this.getValuePerFeather()));
       this.addCash(earned, !fromAutomation);
     }
@@ -262,17 +366,19 @@ export class GameState {
   }
 
   private checkAutoUnlocksAndVictory(): void {
-    // Check if next zone can auto-unlock by cleanliness threshold
     for (let i = 1; i < ZONES.length; i++) {
       const z = ZONES[i];
-      if (!this.zones[z.id].unlocked && this.getZoneCleanPct(i - 1) >= z.unlockCleanPct) {
+      const prevDef = ZONES[i - 1];
+      const prevClean = this.getZoneCleanPct(i - 1) >= z.unlockCleanPct;
+      const prevValvesDone = this.getSealedValveCount(i - 1) >= prevDef.valveCount;
+      if (!this.zones[z.id].unlocked && prevClean && prevValvesDone) {
         this.zones[z.id].unlocked = true;
         this.emit('zoneUnlocked', z.id);
         this.emit('paTrigger', `zone${z.id + 1}`);
       }
     }
 
-    if (!this.victoryShown && this.getFacilityCleanPct() >= 99.9) {
+    if (!this.victoryShown && this.getFacilityCleanPct() >= 99.8) {
       this.victoryShown = true;
       this.emit('paTrigger', 'victory');
       this.emit('victory');
@@ -297,7 +403,7 @@ export class GameState {
   }
 
   public buyRadiusUpgrade(): boolean {
-    if (this.radiusLevel >= 8) return false;
+    if (this.radiusLevel >= 10) return false;
     const cost = getRadiusUpgradeCost(this.radiusLevel);
     if (!this.spend(cost)) return false;
     this.radiusLevel++;
@@ -306,10 +412,29 @@ export class GameState {
   }
 
   public buyPowerUpgrade(): boolean {
-    if (this.powerLevel >= 8) return false;
+    if (this.powerLevel >= 10) return false;
     const cost = getPowerUpgradeCost(this.powerLevel);
     if (!this.spend(cost)) return false;
     this.powerLevel++;
+    this.emit('stateChanged');
+    return true;
+  }
+
+  public buyFilterUpgrade(): boolean {
+    const nextIdx = this.filterLevel + 1;
+    if (nextIdx >= FILTER_COSTS.length) return false;
+    if (!this.spend(FILTER_COSTS[nextIdx])) return false;
+    this.filterLevel = nextIdx;
+    this.filterClog = 0;
+    this.emit('stateChanged');
+    return true;
+  }
+
+  public buyCornBait(): boolean {
+    if (this.cornBaitOwned >= 5) return false;
+    const cost = getCornBaitCost(this.cornBaitOwned);
+    if (!this.spend(cost)) return false;
+    this.cornBaitOwned++;
     this.emit('stateChanged');
     return true;
   }
@@ -363,7 +488,6 @@ export class GameState {
   public buyPneumaticUplink(): boolean {
     if (this.pneumaticUplinkUnlocked || !this.spend(PNEUMATIC_UPLINK_COST)) return false;
     this.pneumaticUplinkUnlocked = true;
-    // Immediately cash out whatever is currently in the hopper
     this.depositHopper();
     this.emit('paTrigger', 'uplink');
     this.emit('stateChanged');
@@ -371,7 +495,7 @@ export class GameState {
   }
 
   public buyPortableChute(): boolean {
-    if (this.portableChutesOwned >= 6) return false;
+    if (this.portableChutesOwned >= 8) return false;
     const cost = getPortableChuteCost(this.portableChutesOwned);
     if (!this.spend(cost)) return false;
     this.portableChutesOwned++;
@@ -391,7 +515,7 @@ export class GameState {
   }
 
   public buyCluckVac(): boolean {
-    if (this.cluckVacCount >= 12) return false;
+    if (this.cluckVacCount >= 16) return false;
     const cost = getCluckVacCost(this.cluckVacCount);
     if (!this.spend(cost)) return false;
     this.cluckVacCount++;
@@ -404,7 +528,7 @@ export class GameState {
   }
 
   public buyCluckVacSpeed(): boolean {
-    if (this.cluckVacSpeedLevel >= 6) return false;
+    if (this.cluckVacSpeedLevel >= 8) return false;
     const cost = getCluckVacSpeedCost(this.cluckVacSpeedLevel);
     if (!this.spend(cost)) return false;
     this.cluckVacSpeedLevel++;
@@ -413,7 +537,7 @@ export class GameState {
   }
 
   public buySuctionVent(): boolean {
-    if (this.suctionVentCount >= 8) return false;
+    if (this.suctionVentCount >= 10) return false;
     const cost = getSuctionVentCost(this.suctionVentCount);
     if (!this.spend(cost)) return false;
     this.suctionVentCount++;
@@ -443,19 +567,64 @@ export class GameState {
     return true;
   }
 
-  public triggerSiloEncore(): void {
+  // ---- Prestige / Silo Encore ----
+
+  public getPendingGoldenPlumePoints(): number {
+    const pct = this.getFacilityCleanPct();
+    if (pct < 50) return 0;
+    return Math.max(1, Math.floor((pct / 100) * 4) + this.encoreCount);
+  }
+
+  public buyPrestigePerk(key: keyof PrestigePerks): boolean {
+    const def = PRESTIGE_PERKS.find((p) => p.key === key);
+    if (!def) return false;
+    const rank = this.prestigePerks[key];
+    if (rank >= def.maxRank) return false;
+    const cost = def.baseCostGP + rank;
+    if (this.goldenPlumePoints < cost) return false;
+    this.goldenPlumePoints -= cost;
+    this.prestigePerks[key] = rank + 1;
+    if (key === 'bionicBots' && this.cluckVacCount < this.prestigePerks.bionicBots) {
+      this.cluckVacCount = this.prestigePerks.bionicBots;
+      this.emit('botPurchased', this.cluckVacCount);
+    }
+    this.emit('stateChanged');
+    return true;
+  }
+
+  public triggerSiloEncore(): number {
+    const earnedGP = Math.max(2, this.getPendingGoldenPlumePoints());
+    this.goldenPlumePoints += earnedGP;
     this.encoreCount++;
     this.victoryShown = false;
-    for (const z of ZONES) {
-      this.zones[z.id] = {
-        zoneId: z.id,
-        totalFeathers: z.targetFeathers,
-        cleanedFeathers: 0,
-        unlocked: true,
-      };
-    }
-    this.emit('zoneChanged', this.currentZoneId);
+    this.filterClog = 0;
+
+    // Keep permanent Prestige Perks & GP, reset run progress for a fresh turbo-charged shift!
+    this.cash = 0;
+    this.hopperFeathers = 0;
+    this.hopperValue = 0;
+    this.currentZoneId = 0;
+    this.toolTier = 0;
+    this.radiusLevel = 0;
+    this.powerLevel = 0;
+    this.hopperLevel = 0;
+    this.speedLevel = 0;
+    this.processingLevel = 0;
+    this.filterLevel = 0;
+    this.cornBaitOwned = 0;
+    this.zamboniUnlocked = false;
+    this.zamboniTurboLevel = 0;
+    this.portableChutesOwned = 0;
+    this.pneumaticUplinkUnlocked = false;
+    this.cluckVacCount = this.prestigePerks.bionicBots;
+    this.cluckVacSpeedLevel = 0;
+    this.suctionVentCount = 0;
+
+    this.initDefaultZones();
+    this.emit('toolChanged', 0);
+    this.emit('zoneChanged', 0);
     this.emit('stateChanged');
+    return earnedGP;
   }
 
   // ---- Save / Load ----
@@ -471,7 +640,7 @@ export class GameState {
     }
 
     return {
-      version: 1,
+      version: CURRENT_SAVE_VERSION,
       cash: this.cash,
       totalEarned: this.totalEarned,
       totalFeathersCleaned: this.totalFeathersCleaned,
@@ -484,6 +653,8 @@ export class GameState {
       hopperLevel: this.hopperLevel,
       speedLevel: this.speedLevel,
       processingLevel: this.processingLevel,
+      filterLevel: this.filterLevel,
+      cornBaitOwned: this.cornBaitOwned,
       zamboniUnlocked: this.zamboniUnlocked,
       zamboniTurboLevel: this.zamboniTurboLevel,
       portableChutesOwned: this.portableChutesOwned,
@@ -492,6 +663,9 @@ export class GameState {
       cluckVacSpeedLevel: this.cluckVacSpeedLevel,
       suctionVentCount: this.suctionVentCount,
       encoreCount: this.encoreCount,
+      goldenPlumePoints: this.goldenPlumePoints,
+      prestigePerks: { ...this.prestigePerks },
+      sealedValvesByZone: this.sealedValvesByZone,
       zones: zonesCopy,
       portableChutePositions: this.portableChutePositions,
       muted: this.muted,
@@ -504,7 +678,7 @@ export class GameState {
       const payload = this.toSavePayload(cellCountsByZone);
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
     } catch {
-      // Ignore quota errors in restricted environments
+      // Ignore quota errors
     }
   }
 
@@ -512,21 +686,25 @@ export class GameState {
     try {
       const raw = localStorage.getItem(SAVE_STORAGE_KEY);
       if (!raw) return false;
-      const data = JSON.parse(raw) as SavePayload;
-      if (!data || data.version !== 1) return false;
+      const data = JSON.parse(raw) as Partial<SavePayload>;
+      if (!data || (data.version !== 1 && data.version !== CURRENT_SAVE_VERSION)) return false;
+
+      const isV1Migration = data.version === 1;
 
       this.cash = data.cash ?? 0;
       this.totalEarned = data.totalEarned ?? 0;
       this.totalFeathersCleaned = data.totalFeathersCleaned ?? 0;
       this.hopperFeathers = data.hopperFeathers ?? 0;
       this.hopperValue = data.hopperValue ?? 0;
-      this.currentZoneId = data.currentZoneId ?? 0;
-      this.toolTier = data.toolTier ?? 0;
+      this.currentZoneId = Math.min(data.currentZoneId ?? 0, ZONES.length - 1);
+      this.toolTier = Math.min(data.toolTier ?? 0, TOOL_TIERS.length - 1);
       this.radiusLevel = data.radiusLevel ?? 0;
       this.powerLevel = data.powerLevel ?? 0;
-      this.hopperLevel = data.hopperLevel ?? 0;
-      this.speedLevel = data.speedLevel ?? 0;
-      this.processingLevel = data.processingLevel ?? 0;
+      this.hopperLevel = Math.min(data.hopperLevel ?? 0, HOPPER_CAPACITIES.length - 1);
+      this.speedLevel = Math.min(data.speedLevel ?? 0, SPEED_MULTIPLIERS.length - 1);
+      this.processingLevel = Math.min(data.processingLevel ?? 0, PROCESSING_TIERS.length - 1);
+      this.filterLevel = data.filterLevel ?? 0;
+      this.cornBaitOwned = data.cornBaitOwned ?? 0;
       this.zamboniUnlocked = data.zamboniUnlocked ?? false;
       this.zamboniTurboLevel = data.zamboniTurboLevel ?? 0;
       this.portableChutesOwned = data.portableChutesOwned ?? 0;
@@ -535,14 +713,26 @@ export class GameState {
       this.cluckVacSpeedLevel = data.cluckVacSpeedLevel ?? 0;
       this.suctionVentCount = data.suctionVentCount ?? 0;
       this.encoreCount = data.encoreCount ?? 0;
+      this.goldenPlumePoints = data.goldenPlumePoints ?? (isV1Migration ? 2 : 0);
+      this.prestigePerks = {
+        nepotism: data.prestigePerks?.nepotism ?? 0,
+        teflonNozzles: data.prestigePerks?.teflonNozzles ?? 0,
+        bionicBots: data.prestigePerks?.bionicBots ?? 0,
+        oshaBribery: data.prestigePerks?.oshaBribery ?? 0,
+      };
       this.muted = data.muted ?? false;
-      this.victoryShown = data.victoryShown ?? false;
+      this.victoryShown = isV1Migration ? false : (data.victoryShown ?? false);
 
-      if (data.zones) {
+      if (data.zones && !isV1Migration) {
         for (const z of ZONES) {
           if (data.zones[z.id]) {
             this.zones[z.id] = { ...data.zones[z.id] };
           }
+        }
+      }
+      if (data.sealedValvesByZone && !isV1Migration) {
+        for (const z of ZONES) {
+          this.sealedValvesByZone[z.id] = data.sealedValvesByZone[z.id] ?? [];
         }
       }
       if (data.portableChutePositions) {

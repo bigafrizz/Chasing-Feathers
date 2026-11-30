@@ -18,34 +18,34 @@ function bootstrap(): void {
 
   let hud!: HudController;
 
-  const engine = new GameEngine(
-    canvas,
-    state,
-    audio,
-    (locked) => {
+  const engine = new GameEngine(canvas, state, audio, {
+    onLockChange: (locked) => {
       hud?.onPointerLockChange(locked);
       if (!locked) {
         state.saveToStorage(engine.exportAllCellCounts());
       }
     },
-    (prompt) => {
+    onPromptChange: (prompt) => {
       hud?.setInteractPrompt(prompt);
-    }
-  );
+    },
+    onPAAlert: (msg) => {
+      hud?.showPA(msg);
+    },
+    onOshaUpdate: (snap) => {
+      hud?.updateOshaAuditBanner(snap);
+    },
+  });
 
   hud = new HudController(state, engine, audio, hasLoadedSave);
 
-  // Autosave every 15 seconds
   window.setInterval(() => {
     state.saveToStorage(engine.exportAllCellCounts());
   }, 15000);
 
-  // Save on tab close
   window.addEventListener('beforeunload', () => {
     state.saveToStorage(engine.exportAllCellCounts());
   });
 
-  // Main animation loop
   let lastTime = performance.now();
   let hudRateTimer = 0;
 
@@ -56,7 +56,7 @@ function bootstrap(): void {
     engine.update(dt);
 
     hudRateTimer += dt;
-    if (hudRateTimer >= 0.5) {
+    if (hudRateTimer >= 0.4) {
       hudRateTimer = 0;
       hud.refreshHud();
     }

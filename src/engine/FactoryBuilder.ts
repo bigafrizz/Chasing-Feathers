@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { AABB, ChutePosition, ZoneDef } from '../types/game';
+import type { AABB, ChutePosition, ValveMount, ZoneDef } from '../types/game';
 
 export interface BuiltFactoryZone {
   group: THREE.Group;
   obstacles: AABB[];
   chutes: ChutePosition[];
+  valveMounts: ValveMount[];
   kioskPosition: THREE.Vector3;
   spawnPosition: THREE.Vector3;
   zamboniParkPosition: THREE.Vector3;
@@ -432,6 +433,72 @@ export class FactoryBuilder {
         minZ: -halfD + 1.6,
         maxZ: -halfD + 8.0,
       });
+    } else if (zoneDef.id === 4) {
+      // ZONE 5: Sub-Basement Incinerator & Duct Maze
+      addBoxObstacle(2.6, 4.8, 16, -12, -8, 0x44403c, 0.7);
+      addBoxObstacle(2.6, 4.8, 16, 12, -8, 0x44403c, 0.7);
+      addBoxObstacle(16, 4.2, 2.4, 0, -4, 0x57534e, 0.7);
+      addBoxObstacle(2.4, 4.5, 11, -7, 10, 0x44403c, 0.7);
+      addBoxObstacle(2.4, 4.5, 11, 7, 10, 0x44403c, 0.7);
+
+      // Glowing incinerator furnace grate on north wall
+      const furnace = new THREE.Mesh(
+        new THREE.BoxGeometry(8, 3.2, 0.4),
+        new THREE.MeshBasicMaterial({ color: 0xf97316 })
+      );
+      furnace.position.set(0, 1.8, -halfD + 0.55);
+      group.add(furnace);
+    } else if (zoneDef.id === 5) {
+      // ZONE 6: The Mega-Silo Catwalk Dome (colossal central Master Silo + radial pillars)
+      const megaSilo = new THREE.Mesh(
+        new THREE.CylinderGeometry(5.2, 5.8, 13.5, 28),
+        new THREE.MeshStandardMaterial({ color: 0x6366f1, metalness: 0.8, roughness: 0.25 })
+      );
+      megaSilo.position.set(0, 6.75, -2);
+      megaSilo.castShadow = true;
+      group.add(megaSilo);
+
+      const ruptureRing = new THREE.Mesh(
+        new THREE.TorusGeometry(5.6, 0.5, 10, 28),
+        new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xbe123c, emissiveIntensity: 0.4 })
+      );
+      ruptureRing.rotation.x = Math.PI / 2;
+      ruptureRing.position.set(0, 2.2, -2);
+      group.add(ruptureRing);
+
+      obstacles.push({
+        minX: -5.8,
+        maxX: 5.8,
+        minZ: -7.8,
+        maxZ: 3.8,
+      });
+
+      // Radial support pillars
+      const pillarAngles = [0.7, 2.4, 3.8, 5.5];
+      for (const a of pillarAngles) {
+        const px = Math.cos(a) * 16;
+        const pz = Math.sin(a) * 15 - 2;
+        addBoxObstacle(2.2, 14, 2.2, px, pz, 0x334155, 0.65);
+      }
+    }
+
+    // 8. Place Leaking Valve Mounts around the room perimeter according to zoneDef.valveCount
+    const valveMounts: ValveMount[] = [];
+    const candidateMounts: Array<{ x: number; z: number; rotY: number }> = [
+      { x: -halfW + 1.1, z: -halfD + 6.5, rotY: Math.PI / 2 },
+      { x: halfW - 1.1, z: -halfD + 6.5, rotY: -Math.PI / 2 },
+      { x: -halfW + 1.1, z: 5.0, rotY: Math.PI / 2 },
+      { x: halfW - 1.1, z: 5.0, rotY: -Math.PI / 2 },
+    ];
+    for (let i = 0; i < Math.min(zoneDef.valveCount, candidateMounts.length); i++) {
+      const m = candidateMounts[i];
+      valveMounts.push({ id: i, x: m.x, z: m.z, rotY: m.rotY });
+      obstacles.push({
+        minX: m.x - 0.65,
+        maxX: m.x + 0.65,
+        minZ: m.z - 0.65,
+        maxZ: m.z + 0.65,
+      });
     }
 
     const spawnPosition = new THREE.Vector3(0, 1.7, halfD - 4.2);
@@ -441,6 +508,7 @@ export class FactoryBuilder {
       group,
       obstacles,
       chutes,
+      valveMounts,
       kioskPosition,
       spawnPosition,
       zamboniParkPosition,

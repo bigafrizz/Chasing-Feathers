@@ -1,7 +1,9 @@
 import {
   AMBIENT_ANNOUNCEMENTS,
+  FILTER_COSTS,
   getCluckVacCost,
   getCluckVacSpeedCost,
+  getCornBaitCost,
   getPortableChuteCost,
   getPowerUpgradeCost,
   getRadiusUpgradeCost,
@@ -9,6 +11,7 @@ import {
   HOPPER_CAPACITIES,
   HOPPER_COSTS,
   PNEUMATIC_UPLINK_COST,
+  PRESTIGE_PERKS,
   PROCESSING_TIERS,
   SPEED_COSTS,
   SPEED_MULTIPLIERS,
@@ -21,8 +24,9 @@ import {
 import type { AudioEngine } from '../engine/AudioEngine';
 import type { GameEngine } from '../engine/GameEngine';
 import type { GameState } from '../state/GameState';
+import type { OshaAuditSnapshot } from '../types/game';
 
-type ShopTab = 'tools' | 'gear' | 'processing' | 'automation' | 'zones';
+type ShopTab = 'tools' | 'gear' | 'processing' | 'automation' | 'zones' | 'prestige';
 
 function fmt(n: number): string {
   return Math.floor(n).toLocaleString('en-US');
@@ -49,7 +53,14 @@ export class HudController {
   private interactPrompt = document.getElementById('interact-prompt')!;
   private cashPopups = document.getElementById('cash-popups')!;
 
+  private oshaAuditBanner = document.getElementById('osha-audit-banner')!;
+  private oshaAuditLabel = document.getElementById('osha-audit-label')!;
+  private oshaAuditTimer = document.getElementById('osha-audit-timer')!;
+  private oshaAuditBar = document.getElementById('osha-audit-bar')!;
+  private oshaAuditProgress = document.getElementById('osha-audit-progress')!;
+
   private oshaBadge = document.getElementById('osha-badge')!;
+  private valveBadge = document.getElementById('valve-badge')!;
   private zoneName = document.getElementById('zone-name')!;
   private zonePct = document.getElementById('zone-pct')!;
   private zoneBar = document.getElementById('zone-bar')!;
@@ -59,6 +70,7 @@ export class HudController {
   private cashDisplay = document.getElementById('cash-display')!;
   private rateDisplay = document.getElementById('rate-display')!;
   private processorBadge = document.getElementById('processor-badge')!;
+  private surgeBadge = document.getElementById('surge-badge')!;
   private activeToolBadge = document.getElementById('active-tool-badge')!;
 
   private hopperLabel = document.getElementById('hopper-label')!;
@@ -66,6 +78,10 @@ export class HudController {
   private hopperBar = document.getElementById('hopper-bar')!;
   private hopperFullAlert = document.getElementById('hopper-full-alert')!;
   private uplinkBadge = document.getElementById('uplink-badge')!;
+
+  private filterPct = document.getElementById('filter-pct')!;
+  private filterBar = document.getElementById('filter-bar')!;
+  private filterJamAlert = document.getElementById('filter-jam-alert')!;
 
   private hkZamboni = document.getElementById('hk-zamboni')!;
   private hkChute = document.getElementById('hk-chute')!;
@@ -93,7 +109,7 @@ export class HudController {
 
     if (hasLoadedSave) {
       this.resetSaveBtn.classList.remove('hidden');
-      this.saveStatus.textContent = `Saved shift loaded · $${fmt(state.cash)} cash · ${state.getFacilityCleanPct().toFixed(1)}% facility clean`;
+      this.saveStatus.textContent = `Saved shift loaded · $${fmt(state.cash)} cash · ${state.getFacilityCleanPct().toFixed(1)}% facility clean · ${state.goldenPlumePoints} GP`;
       this.playBtn.textContent = 'RESUME SHIFT';
     }
 
@@ -101,14 +117,13 @@ export class HudController {
     this.bindStateEvents();
     this.refreshHud();
 
-    // Periodic ambient corporate PA announcements every 45s while playing
     window.setInterval(() => {
       if (this.engine.player.isLocked && !this.shopOpen) {
         const msg = AMBIENT_ANNOUNCEMENTS[this.ambientIndex % AMBIENT_ANNOUNCEMENTS.length];
         this.ambientIndex++;
         this.showPA(msg.text);
       }
-    }, 45000);
+    }, 48000);
   }
 
   private bindUIEvents(): void {
@@ -146,13 +161,14 @@ export class HudController {
 
     this.encoreBtn.addEventListener('click', () => {
       this.victoryModal.classList.add('hidden');
-      this.state.triggerSiloEncore();
+      const earnedGP = this.state.triggerSiloEncore();
       this.engine.resetAllGrids();
-      this.showPA('SILO ENCORE! All 4 zones re-ruptured with +50% permanent feather value bonus!');
+      this.showPA(
+        `SILO ENCORE #${this.state.encoreCount}! Earned +${earnedGP} Golden Plume Points — spend them in the [TAB] Prestige tab!`
+      );
       this.engine.player.requestLock();
     });
 
-    // Global hotkeys
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Tab' || e.code === 'KeyB') {
         if (!this.startOverlay.classList.contains('hidden')) return;
@@ -163,12 +179,15 @@ export class HudController {
 
       if (!this.engine.player.isLocked) return;
 
-      if (e.code === 'KeyE') {
+      if (e.code === 'KeyF') {
+        this.engine.triggerContextAction();
+        this.refreshHud();
+      } else if (e.code === 'KeyE') {
         if (this.state.zamboniUnlocked) {
           const mounted = this.engine.toggleZamboni();
           this.showPA(
             mounted
-              ? 'Feather-Zamboni engaged! Just drive over feather dunes to shred them.'
+              ? 'Feather-Zamboni engaged! Smashes Cryo-Frost & shrugs off HVAC gusts!'
               : 'Dismounted Feather-Zamboni. Back on foot!'
           );
           this.refreshHud();
@@ -187,7 +206,7 @@ export class HudController {
         this.state.muted = !this.state.muted;
         this.audio.setMuted(this.state.muted);
         this.showPA(this.state.muted ? 'Audio muted.' : 'Audio unmuted.');
-      } else if (e.code >= 'Digit1' && e.code <= 'Digit4') {
+      } else if (e.code >= 'Digit1' && e.code <= 'Digit6') {
         const idx = Number(e.code.replace('Digit', '')) - 1;
         this.state.switchZone(idx);
       }
@@ -214,7 +233,7 @@ export class HudController {
 
     this.state.on('victory', () => {
       this.engine.player.releaseLock();
-      this.victoryStats.textContent = `Feathers Recovered: ${fmt(this.state.totalFeathersCleaned)} · Total Cash Earned: $${fmt(this.state.totalEarned)} · Silo Encores: ${this.state.encoreCount}`;
+      this.victoryStats.textContent = `Feathers Recovered: ${fmt(this.state.totalFeathersCleaned)} · Total Cash: $${fmt(this.state.totalEarned)} · Pending Prestige: +${this.state.getPendingGoldenPlumePoints()} GP`;
       this.victoryModal.classList.remove('hidden');
     });
   }
@@ -225,7 +244,7 @@ export class HudController {
       this.startOverlay.classList.remove('hidden');
       this.playBtn.textContent = 'RESUME SHIFT';
       this.resetSaveBtn.classList.remove('hidden');
-      this.saveStatus.textContent = `Auto-saved · $${fmt(this.state.cash)} cash · ${this.state.getFacilityCleanPct().toFixed(1)}% facility clean`;
+      this.saveStatus.textContent = `Auto-saved · $${fmt(this.state.cash)} cash · ${this.state.getFacilityCleanPct().toFixed(1)}% facility clean · ${this.state.goldenPlumePoints} GP`;
     }
   }
 
@@ -248,6 +267,19 @@ export class HudController {
     }
     this.interactPrompt.textContent = text;
     this.interactPrompt.classList.remove('hidden');
+  }
+
+  public updateOshaAuditBanner(snap: OshaAuditSnapshot): void {
+    if (!snap.active) {
+      this.oshaAuditBanner.classList.add('hidden');
+      return;
+    }
+    this.oshaAuditBanner.classList.remove('hidden');
+    this.oshaAuditLabel.textContent = `🚨 ${snap.label}`;
+    this.oshaAuditTimer.textContent = `${Math.ceil(snap.timeRemaining)}s`;
+    const pct = Math.min(100, (snap.collectedFeathers / Math.max(1, snap.targetFeathers)) * 100);
+    this.oshaAuditBar.style.width = `${pct}%`;
+    this.oshaAuditProgress.textContent = `${fmt(snap.collectedFeathers)} / ${fmt(snap.targetFeathers)} feathers · Bonus: +$${fmt(snap.rewardCash)}`;
   }
 
   public showHud(visible: boolean): void {
@@ -286,6 +318,10 @@ export class HudController {
     this.zonePct.textContent = `${zPct.toFixed(1)}%`;
     this.zoneBar.style.width = `${zPct}%`;
 
+    const sealed = this.state.getSealedValveCount(zDef.id);
+    this.valveBadge.textContent = `Valves: ${sealed}/${zDef.valveCount}`;
+    this.valveBadge.classList.toggle('sealed', sealed >= zDef.valveCount);
+
     this.facilityPct.textContent = `${fPct.toFixed(1)}%`;
     this.facilityBar.style.width = `${fPct}%`;
 
@@ -298,6 +334,13 @@ export class HudController {
 
     const proc = this.state.getProcessingTier();
     this.processorBadge.textContent = `$${this.state.getValuePerFeather()}/feather · ${proc.shortName}`;
+
+    if (this.state.valueSurgeTimer > 0) {
+      this.surgeBadge.classList.remove('hidden');
+      this.surgeBadge.textContent = `⚡ 2x OSHA SURGE (${Math.ceil(this.state.valueSurgeTimer)}s)`;
+    } else {
+      this.surgeBadge.classList.add('hidden');
+    }
 
     this.activeToolBadge.textContent = this.engine.player.inZamboni
       ? '🚜 Riding: Feather-Zamboni Z-9000'
@@ -317,13 +360,19 @@ export class HudController {
     this.hopperFullAlert.classList.toggle('hidden', !isFull);
     this.uplinkBadge.classList.toggle('hidden', !this.state.pneumaticUplinkUnlocked);
 
+    // Filter clog gauge
+    const clog = Math.round(this.state.filterClog);
+    this.filterPct.textContent = this.state.filterLevel >= 5 ? 'AUTO-VENT' : `${clog}%`;
+    this.filterBar.style.width = `${clog}%`;
+    this.filterJamAlert.classList.toggle('hidden', clog < 100);
+
     // Hotkey badges
     this.hkZamboni.style.opacity = this.state.zamboniUnlocked ? '1' : '0.4';
     const remChutes = this.state.getRemainingPortableChutes();
     this.hkChute.innerHTML = `<kbd>Q</kbd> Chute (${remChutes})`;
     this.hkChute.style.opacity = remChutes > 0 ? '1' : '0.4';
 
-    // Quick Zone Switcher Pills
+    // Quick 6-Zone Switcher Pills
     this.zoneTabs.innerHTML = '';
     for (const z of ZONES) {
       const zp = this.state.zones[z.id];
@@ -348,6 +397,8 @@ export class HudController {
       desc: string;
       stats: string;
       cost?: number;
+      costLabel?: string;
+      canAffordOverride?: boolean;
       maxed?: boolean;
       btnLabel?: string;
       onBuy?: () => boolean;
@@ -355,10 +406,13 @@ export class HudController {
       const card = document.createElement('div');
       card.className = `upgrade-card ${opts.maxed ? 'maxed' : ''}`;
 
-      const canAfford = opts.cost !== undefined && this.state.cash >= opts.cost;
+      const canAfford =
+        opts.canAffordOverride !== undefined
+          ? opts.canAffordOverride
+          : opts.cost !== undefined && this.state.cash >= opts.cost;
       const btnText = opts.maxed
         ? 'MAXED / OWNED'
-        : opts.btnLabel ?? `Purchase · $${fmt(opts.cost ?? 0)}`;
+        : opts.btnLabel ?? (opts.costLabel ? `Purchase · ${opts.costLabel}` : `Purchase · $${fmt(opts.cost ?? 0)}`);
 
       card.innerHTML = `
         <div>
@@ -369,7 +423,7 @@ export class HudController {
           <div class="upgrade-desc">${opts.desc}</div>
           <div class="upgrade-stats">${opts.stats}</div>
         </div>
-        <button class="upgrade-buy-btn" ${opts.maxed || (!canAfford && opts.cost !== undefined) ? 'disabled' : ''}>
+        <button class="upgrade-buy-btn" ${opts.maxed || (!canAfford && (opts.cost !== undefined || opts.canAffordOverride !== undefined)) ? 'disabled' : ''}>
           ${btnText}
         </button>
       `;
@@ -393,9 +447,9 @@ export class HudController {
       addCard({
         name: nextTool ? `Upgrade to ${nextTool.name}` : currTool.name,
         badge: `Tier ${this.state.toolTier + 1} / ${TOOL_TIERS.length}`,
-        desc: nextTool ? nextTool.flavor : 'Top-of-the-line CluckCorp electrostatic harvester unlocked!',
+        desc: nextTool ? nextTool.flavor : 'Quantum Singularity Plucker unlocked — max power!',
         stats: nextTool
-          ? `Radius: ${currTool.baseRadius}m → ${nextTool.baseRadius}m · Rate: ${currTool.baseRate}/s → ${nextTool.baseRate}/s`
+          ? `Power: ${currTool.minPower} → ${nextTool.minPower} · Rate: ${currTool.baseRate}/s → ${nextTool.baseRate}/s`
           : `Current Radius: ${this.state.getSweepRadius().toFixed(1)}m · Rate: ${Math.round(this.state.getSweepRate())}/s`,
         cost: nextTool?.cost,
         maxed: !nextTool,
@@ -405,23 +459,34 @@ export class HudController {
       const rCost = getRadiusUpgradeCost(this.state.radiusLevel);
       addCard({
         name: 'Wide-Swath Nozzle Extender',
-        badge: `Lv ${this.state.radiusLevel} / 8`,
-        desc: 'Duct-tapes extra cardboard wings onto your cleaning tool for wider floor coverage.',
-        stats: `Current Sweep Radius: ${this.state.getSweepRadius().toFixed(2)}m (+22% per level)`,
+        badge: `Lv ${this.state.radiusLevel} / 10`,
+        desc: 'Duct-tapes extra wings onto your tool for +20% wider floor coverage per level.',
+        stats: `Current Sweep Radius: ${this.state.getSweepRadius().toFixed(2)}m`,
         cost: rCost,
-        maxed: this.state.radiusLevel >= 8,
+        maxed: this.state.radiusLevel >= 10,
         onBuy: () => this.state.buyRadiusUpgrade(),
       });
 
       const pCost = getPowerUpgradeCost(this.state.powerLevel);
       addCard({
         name: 'Overclocked Suction Motor',
-        badge: `Lv ${this.state.powerLevel} / 8`,
-        desc: 'Bypasses the factory fuse box to suck up dense feather piles 35% faster per level.',
+        badge: `Lv ${this.state.powerLevel} / 10`,
+        desc: 'Bypasses the factory fuse box to vacuum dense piles 34% faster per level.',
         stats: `Current Sweep Speed: ${Math.round(this.state.getSweepRate())} feathers/sec`,
         cost: pCost,
-        maxed: this.state.powerLevel >= 8,
+        maxed: this.state.powerLevel >= 10,
         onBuy: () => this.state.buyPowerUpgrade(),
+      });
+
+      const nextFilterCost = FILTER_COSTS[this.state.filterLevel + 1];
+      addCard({
+        name: '💨 Self-Cleaning Cyclone Filter',
+        badge: `Lv ${this.state.filterLevel} / ${FILTER_COSTS.length - 1}`,
+        desc: 'Reduces filter clog from Grease & heavy sweeping. Lv 5 automatically vents clogs!',
+        stats: this.state.filterLevel >= 5 ? 'Auto-Venting Active (0% clog!)' : `Clog Reduction: -${this.state.filterLevel * 16}%`,
+        cost: nextFilterCost,
+        maxed: nextFilterCost === undefined,
+        onBuy: () => this.state.buyFilterUpgrade(),
       });
     } else if (this.activeTab === 'gear') {
       const nextHopper = HOPPER_COSTS[this.state.hopperLevel + 1];
@@ -441,7 +506,7 @@ export class HudController {
       addCard({
         name: 'Non-Slip Poultry Boots',
         badge: `Lv ${this.state.speedLevel + 1} / ${SPEED_MULTIPLIERS.length}`,
-        desc: 'Extra grip on feather-slick epoxy concrete. Sprint faster across huge halls.',
+        desc: 'Extra grip on grease-slick epoxy concrete. Sprint faster across huge halls.',
         stats: `Move Speed Multiplier: ${(SPEED_MULTIPLIERS[this.state.speedLevel] * 100).toFixed(0)}%`,
         cost: nextSpeed,
         maxed: nextSpeed === undefined,
@@ -451,7 +516,7 @@ export class HudController {
       addCard({
         name: '🚜 Cluck-Master Z-9000 Feather-Zamboni',
         badge: this.state.zamboniUnlocked ? 'OWNED [E]' : 'VEHICLE',
-        desc: 'Rideable industrial sweeper! Press [E] to mount for a 4.4m+ auto-sweeping swath & 3x hopper.',
+        desc: 'Rideable industrial sweeper! Smashes Cryo-Frost, ignores HVAC gusts, and carries 3x hopper.',
         stats: this.state.zamboniUnlocked ? 'Press [E] anytime to mount/dismount!' : 'Unlocks rideable factory vehicle',
         cost: ZAMBONI_UNLOCK_COST,
         maxed: this.state.zamboniUnlocked,
@@ -473,11 +538,11 @@ export class HudController {
 
       addCard({
         name: 'Portable Mini-Chute [Q]',
-        badge: `Owned: ${this.state.portableChutesOwned} / 6`,
+        badge: `Owned: ${this.state.portableChutesOwned} / 8`,
         desc: 'Press [Q] to drop an extra green Intake Chute right next to your work area!',
         stats: `Unplaced Chutes Ready: ${this.state.getRemainingPortableChutes()}`,
         cost: getPortableChuteCost(this.state.portableChutesOwned),
-        maxed: this.state.portableChutesOwned >= 6,
+        maxed: this.state.portableChutesOwned >= 8,
         onBuy: () => this.state.buyPortableChute(),
       });
 
@@ -497,7 +562,7 @@ export class HudController {
       addCard({
         name: next ? `Upgrade Baling Press → ${next.name}` : curr.name,
         badge: `$${this.state.getValuePerFeather()}/feather`,
-        desc: next ? next.flavor : 'Maximum value-added aerospace composite unlocked!',
+        desc: next ? next.flavor : 'Maximum value-added Mythic Golden Comforters unlocked!',
         stats: next
           ? `Base Payout: $${curr.valuePerFeather} → $${next.valuePerFeather} per feather`
           : `All feathers convert at $${this.state.getValuePerFeather()} each (before variant bonuses)`,
@@ -519,43 +584,54 @@ export class HudController {
     } else if (this.activeTab === 'automation') {
       addCard({
         name: '🤖 Cluck-Vac Roomba Bot',
-        badge: `${this.state.cluckVacCount} / 12 Active`,
+        badge: `${this.state.cluckVacCount} / 16 Active`,
         desc: 'Autonomous googly-eyed sweeper that hunts the nearest dirty tile and auto-cashes at chutes.',
         stats: `Bot Speed Lv ${this.state.cluckVacSpeedLevel + 1} · Works in your current zone`,
         cost: getCluckVacCost(this.state.cluckVacCount),
-        maxed: this.state.cluckVacCount >= 12,
+        maxed: this.state.cluckVacCount >= 16,
         onBuy: () => this.state.buyCluckVac(),
       });
 
       addCard({
         name: 'Cluck-Vac Overdrive Firmware',
-        badge: `Lv ${this.state.cluckVacSpeedLevel} / 6`,
+        badge: `Lv ${this.state.cluckVacSpeedLevel} / 8`,
         desc: 'Increases Cluck-Vac movement speed, sweeping power, and onboard feather bin.',
-        stats: `Speed: ${(3.8 + this.state.cluckVacSpeedLevel * 1.15).toFixed(1)} m/s`,
+        stats: `Speed: ${(3.8 + (this.state.cluckVacSpeedLevel + this.state.prestigePerks.bionicBots) * 1.15).toFixed(1)} m/s`,
         cost: getCluckVacSpeedCost(this.state.cluckVacSpeedLevel),
-        maxed: this.state.cluckVacSpeedLevel >= 6,
+        maxed: this.state.cluckVacSpeedLevel >= 8,
         onBuy: () => this.state.buyCluckVacSpeed(),
       });
 
       addCard({
         name: '🌀 Industrial Floor Suction Vent',
-        badge: `${this.state.suctionVentCount} / 8 Deployed`,
+        badge: `${this.state.suctionVentCount} / 10 Deployed`,
         desc: 'Stationary turbine vent that passively vacuums nearby feathers and beams cash straight to you.',
         stats: '5.5m suction radius · Instant auto-cash',
         cost: getSuctionVentCost(this.state.suctionVentCount),
-        maxed: this.state.suctionVentCount >= 8,
+        maxed: this.state.suctionVentCount >= 10,
         onBuy: () => this.state.buySuctionVent(),
+      });
+
+      addCard({
+        name: '🌽 Corn-Bait Chicken Trap',
+        badge: `${this.state.cornBaitOwned} / 5 Placed`,
+        desc: 'Automatically lures and corrals Rogue Escape Chickens for instant HR Poultry Bounties!',
+        stats: 'Deploys automatically across Zones 2–6',
+        cost: getCornBaitCost(this.state.cornBaitOwned),
+        maxed: this.state.cornBaitOwned >= 5,
+        onBuy: () => this.state.buyCornBait(),
       });
     } else if (this.activeTab === 'zones') {
       for (const z of ZONES) {
         const zp = this.state.zones[z.id];
         const cleanPct = this.state.getZoneCleanPct(z.id);
         const isCurrent = this.state.currentZoneId === z.id;
+        const sealed = this.state.getSealedValveCount(z.id);
 
         if (zp.unlocked) {
           addCard({
             name: z.name,
-            badge: `${cleanPct.toFixed(1)}% Clean`,
+            badge: `${cleanPct.toFixed(1)}% · Valves ${sealed}/${z.valveCount}`,
             desc: z.description,
             stats: `Feathers: ${fmt(zp.cleanedFeathers)} / ${fmt(zp.totalFeathers)}`,
             maxed: isCurrent,
@@ -570,13 +646,48 @@ export class HudController {
           addCard({
             name: `🔒 ${z.name}`,
             badge: `Keycard: $${fmt(z.unlockCost)}`,
-            desc: `${z.description} Unlocks FREE at ${z.unlockCleanPct}% clean in Zone ${z.id}, or buy keycard now!`,
-            stats: `Est. ${fmt(z.targetFeathers)} feathers`,
+            desc: `${z.description} Unlocks FREE at ${z.unlockCleanPct}% clean + all Valves sealed in Zone ${z.id}, or buy keycard!`,
+            stats: `Est. ${fmt(z.targetFeathers)} feathers · ${z.valveCount} Leaking Valves`,
             cost: z.unlockCost,
             btnLabel: `Buy Keycard · $${fmt(z.unlockCost)}`,
             onBuy: () => this.state.unlockZoneWithCash(z.id),
           });
         }
+      }
+    } else if (this.activeTab === 'prestige') {
+      const pendingGP = this.state.getPendingGoldenPlumePoints();
+      addCard({
+        name: '🏆 Silo Encore (Prestige Reset)',
+        badge: `Wallet: ${this.state.goldenPlumePoints} GP`,
+        desc: 'Re-rupture all 6 zones for a fresh high-speed shift! Keeps all Prestige Perks & grants permanent +50% Encore value.',
+        stats:
+          pendingGP > 0
+            ? `Available Now: +${pendingGP} Golden Plume Points (Encores: ${this.state.encoreCount})`
+            : 'Reach 50%+ Total Facility Clean to trigger a Silo Encore!',
+        canAffordOverride: pendingGP > 0,
+        btnLabel: pendingGP > 0 ? `Trigger Silo Encore (+${pendingGP} GP)` : 'Need 50% Facility Clean',
+        onBuy: () => {
+          if (pendingGP <= 0) return false;
+          const earned = this.state.triggerSiloEncore();
+          this.engine.resetAllGrids();
+          this.showPA(`🏆 SILO ENCORE #${this.state.encoreCount}! Earned +${earned} Golden Plume Points!`);
+          return true;
+        },
+      });
+
+      for (const perk of PRESTIGE_PERKS) {
+        const rank = this.state.prestigePerks[perk.key];
+        const costGP = perk.baseCostGP + rank;
+        addCard({
+          name: perk.name,
+          badge: `Rank ${rank} / ${perk.maxRank}`,
+          desc: perk.flavor,
+          stats: perk.effectDesc,
+          costLabel: `${costGP} GP`,
+          canAffordOverride: this.state.goldenPlumePoints >= costGP,
+          maxed: rank >= perk.maxRank,
+          onBuy: () => this.state.buyPrestigePerk(perk.key),
+        });
       }
     }
   }

@@ -17,10 +17,11 @@ export interface SweepResult {
   collected: number;
   rawValue: number;
   hasGolden: boolean;
+  hasGrease: boolean;
+  blockedByHardness: boolean;
   affectedIndices: number[];
 }
 
-/** Deterministic PRNG (Mulberry32) so zones regenerate consistently */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -60,7 +61,7 @@ export class FeatherGrid {
     const startZ = -(this.zoneDef.depth - 2.4) / 2 + this.cellDepth / 2;
 
     const validCells: FeatherCell[] = [];
-    const weights = this.zoneDef.variantWeights;
+    const w = this.zoneDef.variantWeights;
 
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
@@ -68,7 +69,6 @@ export class FeatherGrid {
         const x = startX + c * this.cellWidth;
         const z = startZ + r * this.cellDepth;
 
-        // Leave a small clear spawn pad near the front intake chute (z near depth/2 - 4)
         const nearSpawn = Math.hypot(x - 0, z - (this.zoneDef.depth / 2 - 4.5)) < 2.6;
         const blocked =
           nearSpawn ||
@@ -78,9 +78,14 @@ export class FeatherGrid {
 
         const roll = rand();
         let variant: FeatherVariant = 'white';
-        if (roll < weights.golden) {
+        let acc = w.golden;
+        if (roll < acc) {
           variant = 'golden';
-        } else if (roll < weights.golden + weights.clump) {
+        } else if (roll < (acc += w.frost)) {
+          variant = 'frost';
+        } else if (roll < (acc += w.grease)) {
+          variant = 'grease';
+        } else if (roll < (acc += w.clump)) {
           variant = 'clump';
         }
 
@@ -102,7 +107,6 @@ export class FeatherGrid {
       }
     }
 
-    // Distribute targetFeathers across unblocked cells with organic drift mounds
     const basePerCell = this.zoneDef.targetFeathers / Math.max(1, validCells.length);
     const moundCenters = [
       { x: -this.zoneDef.width * 0.22, z: -this.zoneDef.depth * 0.2 },
@@ -116,7 +120,7 @@ export class FeatherGrid {
       let moundBoost = 0.55 + rand() * 0.65;
       for (const m of moundCenters) {
         const d = Math.hypot(cell.x - m.x, cell.z - m.z);
-        moundBoost += Math.exp(-(d * d) / 65) * 1.1;
+        moundBoost += Math.exp(-(d * d) / 75) * 1.15;
       }
       rawWeights.push(moundBoost);
       rawSum += moundBoost;
@@ -133,11 +137,10 @@ export class FeatherGrid {
 
     this.totalInitialFeathers = totalAssigned > 0 ? totalAssigned : Math.round(basePerCell);
 
-    // Apply saved counts if present
     if (savedCounts && savedCounts.length === this.cells.length) {
       for (let i = 0; i < this.cells.length; i++) {
         if (!this.cells[i].blocked) {
-          this.cells[i].count = Math.max(0, Math.min(this.cells[i].maxCount, savedCounts[i]));
+          this.cells[i].count = Math.max(0, Math.min(this.cells[i].maxCount * 2, savedCounts[i]));
         }
       }
     }
@@ -170,20 +173,83 @@ export class FeatherGrid {
   }
 
   /**
-   * Sweeps feathers within a circle centered at (wx, wz) with given radius.
-   * Respects maxCollect budget (e.g. remaining hopper room or sweep rate * dt).
+   * Dynamically re-deposits feathers onto floor cells (used by Leaking Valves, HVAC Gusts,
+   * Static Tumbleweeds, and Rogue Escape Chickens).
    */
+  public depositFeathersAt(
+    wx: number,
+    wz: number,
+    radius: number,
+    totalAmount: number,
+    variant?: FeatherVariant
+  ): number[] {
+    const affected: number[] = [];
+    if (totalAmount <= 0) return affected;
+
+    const halfW = (this.zoneDef.width - 2.4) / 2;
+    const halfD = (this.zoneDef.depth - 2.4) / 2;
+
+    const minCol = Math.max(0, Math.floor((wx - radius + halfW) / this.cellWidth));
+    const maxCol = Math.min(this.cols - 1, Math.floor((wx + radius + halfW) / this.cellWidth));
+    const minRow = Math.max(0, Math.floor((wz - radius + halfD) / this.cellDepth));
+    const maxRow = Math.min(this.rows - 1, Math.floor((wz + radius + halfD) / this.cellDepth));
+
+    const rSq = radius * radius;
+    const candidates: FeatherCell[] = [];
+
+    for (let r = minRow; r <= maxRow; r++) {
+      for (let c = minCol; c <= maxCol; c++) {
+        const cell = this.cells[r * this.cols + c];
+        if (cell.blocked) continue;
+        const dx = cell.x - wx;
+        const dz = cell.z - wz;
+        if (dx * dx + dz * dz <= rSq) {
+          candidates.push(cell);
+        }
+      }
+    }
+
+    if (candidates.length === 0) return affected;
+
+    const perCell = Math.max(1, Math.ceil(totalAmount / candidates.length));
+    let left = totalAmount;
+
+    for (const cell of candidates) {
+      if (left <= 0) break;
+      const room = Math.max(0, cell.maxCount - cell.count);
+      const add = Math.min(left, perCell, Math.max(2, room));
+      if (add <= 0) continue;
+
+      cell.count += add;
+      if (cell.count > cell.maxCount) {
+        cell.maxCount = cell.count;
+      }
+      if (variant) {
+        cell.variant = variant;
+      }
+      this.remainingFeathers += add;
+      this.dirtySet.add(cell.index);
+      affected.push(cell.index);
+      left -= add;
+    }
+
+    return affected;
+  }
+
   public sweepAt(
     wx: number,
     wz: number,
     radius: number,
     maxCollect: number,
-    toolPower = 1
+    toolPower = 1,
+    teflonBonus = 0
   ): SweepResult {
     const result: SweepResult = {
       collected: 0,
       rawValue: 0,
       hasGolden: false,
+      hasGrease: false,
+      blockedByHardness: false,
       affectedIndices: [],
     };
     if (maxCollect <= 0 || this.dirtySet.size === 0) return result;
@@ -209,8 +275,18 @@ export class FeatherGrid {
         const dz = cell.z - wz;
         if (dx * dx + dz * dz > rSq) continue;
 
-        // Static-clump cells resist low-power tools slightly
-        const effectiveness = cell.variant === 'clump' && toolPower < 2 ? 0.5 : 1.0;
+        // Power-gated effectiveness against tough feather variants
+        let effectiveness = 1.0;
+        if (cell.variant === 'clump' && toolPower < 2) {
+          effectiveness = 0.45;
+        } else if (cell.variant === 'grease' && toolPower < 3) {
+          effectiveness = Math.min(1, 0.25 + teflonBonus * 0.25);
+          result.blockedByHardness = true;
+        } else if (cell.variant === 'frost' && toolPower < 4) {
+          effectiveness = Math.min(1, 0.15 + teflonBonus * 0.25);
+          result.blockedByHardness = true;
+        }
+
         const take = Math.min(cell.count, Math.max(1, Math.floor(budget * effectiveness)));
         if (take <= 0) continue;
 
@@ -224,17 +300,15 @@ export class FeatherGrid {
         result.collected += take;
         result.rawValue += take * mult;
         if (cell.variant === 'golden') result.hasGolden = true;
+        if (cell.variant === 'grease') result.hasGrease = true;
         result.affectedIndices.push(idx);
-        budget -= take;
+        budget -= Math.max(1, Math.ceil(take / effectiveness));
       }
     }
 
     return result;
   }
 
-  /**
-   * Fast nearest dirty cell lookup for Cluck-Vac bots (avoids random assignment & late-game lag).
-   */
   public findNearestDirtyCell(wx: number, wz: number, claimedIndices?: Set<number>): FeatherCell | null {
     if (this.dirtySet.size === 0) return null;
 

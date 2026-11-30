@@ -136,6 +136,30 @@ export class ViewmodelSystem {
     t4.position.set(0.4, -0.32, -0.55);
     this.toolGroups.push(t4);
 
+    // Tier 5: Quantum Singularity Plucker
+    const t5 = new THREE.Group();
+    const frame5 = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.18, 0.56),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.85, roughness: 0.2 })
+    );
+    t5.add(frame5);
+
+    const orb5 = new THREE.Mesh(
+      new THREE.SphereGeometry(0.095, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0x09090b })
+    );
+    orb5.position.set(0, 0.04, -0.52);
+    t5.add(orb5);
+
+    const halo5 = new THREE.Mesh(
+      new THREE.TorusGeometry(0.17, 0.022, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e })
+    );
+    halo5.position.set(0, 0.04, -0.52);
+    t5.add(halo5);
+    t5.position.set(0.4, -0.32, -0.55);
+    this.toolGroups.push(t5);
+
     for (const g of this.toolGroups) {
       this.root.add(g);
     }

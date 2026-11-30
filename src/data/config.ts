@@ -1,12 +1,15 @@
-import type { PAAnnouncement, ProcessingTierDef, ToolDef, ZoneDef } from '../types/game';
+import type { PAAnnouncement, PrestigePerks, ProcessingTierDef, ToolDef, ZoneDef } from '../types/game';
 
 export const SAVE_STORAGE_KEY = 'chasing_feathers_save_v1';
-export const BASE_OSHA_VIOLATIONS = 47;
+export const CURRENT_SAVE_VERSION = 2;
+export const BASE_OSHA_VIOLATIONS = 84;
 
 export const FEATHER_VARIANT_MULTIPLIER = {
   white: 1,
   clump: 2,
-  golden: 3,
+  grease: 2.5,
+  frost: 3,
+  golden: 4,
 } as const;
 
 export const TOOL_TIERS: ToolDef[] = [
@@ -15,55 +18,66 @@ export const TOOL_TIERS: ToolDef[] = [
     tier: 0,
     name: 'HR-Issued Lint Roller',
     cost: 0,
-    baseRadius: 1.05,
+    baseRadius: 1.0,
     baseRate: 7,
     minPower: 1,
-    flavor: 'Free issue from Human Resources. Sticky sheet #1 of 1. Good luck, intern.',
+    flavor: 'Free issue from HR. Sticky sheet #1 of 1. Struggles against clumps, grease, and frost.',
     color: 0xe2e8f0,
   },
   {
     id: 'push_broom',
     tier: 1,
     name: 'Dollar-Store Push Broom',
-    cost: 45,
-    baseRadius: 1.85,
-    baseRate: 22,
+    cost: 85,
+    baseRadius: 1.75,
+    baseRate: 24,
     minPower: 2,
-    flavor: 'Missing 40% of its bristles, yet still a 300% productivity leap over HR.',
+    flavor: 'Missing 40% of its bristles, yet cleanly breaks up Static-Clumps.',
     color: 0xd97706,
   },
   {
     id: 'shop_vac',
     tier: 2,
     name: 'Suck-a-Duck 3000 Shop-Vac',
-    cost: 240,
-    baseRadius: 2.7,
-    baseRate: 65,
+    cost: 550,
+    baseRadius: 2.55,
+    baseRate: 72,
     minPower: 3,
-    flavor: 'Officially rated for "dry poultry debris and minor existential dread."',
+    flavor: 'Rated for dry poultry debris AND Oil-Soaked Grease feathers! Watch your filter clog.',
     color: 0xef4444,
   },
   {
     id: 'cyclone_extractor',
     tier: 3,
     name: 'Cyclone Vortex Extractor',
-    cost: 1250,
-    baseRadius: 3.8,
-    baseRate: 185,
+    cost: 3800,
+    baseRadius: 3.55,
+    baseRate: 210,
     minPower: 4,
-    flavor: 'Creates a localized EF-1 feather tornado. Do not point at toupees.',
+    flavor: 'Localized EF-1 feather tornado. Cracks Cryo-Frosted drifts in Cold Storage!',
     color: 0x3b82f6,
   },
   {
     id: 'plasma_deplumer',
     tier: 4,
     name: 'Plasma-Static De-Plumer',
-    cost: 6500,
-    baseRadius: 5.2,
-    baseRate: 520,
+    cost: 24000,
+    baseRadius: 4.9,
+    baseRate: 580,
     minPower: 5,
-    flavor: 'Experimental R&D electrostatic arc harvester. OSHA has stopped returning our calls.',
+    flavor: 'Experimental R&D electrostatic harvester. Vaporizes grease & shreds tumbleweeds.',
     color: 0xa855f7,
+  },
+  {
+    id: 'quantum_plucker',
+    tier: 5,
+    name: 'Quantum Singularity Plucker',
+    cost: 140000,
+    baseRadius: 6.6,
+    baseRate: 1450,
+    minPower: 6,
+    flavor: 'Generates a pocket black hole tuned exclusively to keratin. Do not aim at coworkers.',
+    color: 0xf43f5e,
   },
 ];
 
@@ -81,7 +95,7 @@ export const PROCESSING_TIERS: ProcessingTierDef[] = [
     name: 'Compressed Down Fluff',
     shortName: 'Down Fluff',
     valuePerFeather: 2,
-    cost: 160,
+    cost: 420,
     flavor: 'Steam-washed and tumbled. Doubles your payout to $2/feather!',
   },
   {
@@ -89,7 +103,7 @@ export const PROCESSING_TIERS: ProcessingTierDef[] = [
     name: 'Hotel-Grade Luxury Pillows',
     shortName: 'Luxury Pillows',
     valuePerFeather: 5,
-    cost: 950,
+    cost: 3200,
     flavor: 'Stitched with a suspiciously fancy French label. $5/feather!',
   },
   {
@@ -97,7 +111,7 @@ export const PROCESSING_TIERS: ProcessingTierDef[] = [
     name: 'Artisanal Designer Parkas',
     shortName: 'Designer Parkas',
     valuePerFeather: 12,
-    cost: 4800,
+    cost: 18000,
     flavor: 'Sold in SoHo for $1,400 each. Pays you a generous $12/feather!',
   },
   {
@@ -105,28 +119,39 @@ export const PROCESSING_TIERS: ProcessingTierDef[] = [
     name: 'Aerospace Feather-Carbon',
     shortName: 'Aero-Plume',
     valuePerFeather: 25,
-    cost: 18000,
+    cost: 85000,
     flavor: 'Mil-spec ultra-lightweight poultry composite. $25/feather!',
+  },
+  {
+    level: 5,
+    name: 'Mythic Golden Comforters',
+    shortName: 'Mythic Down',
+    valuePerFeather: 60,
+    cost: 350000,
+    flavor: 'Woven for billionaires who sleep on clouds. $60/feather!',
   },
 ];
 
-export const HOPPER_CAPACITIES = [50, 150, 450, 1500, 5000, 18000, 60000];
-export const HOPPER_COSTS = [0, 35, 160, 700, 2600, 9500, 28000];
+export const HOPPER_CAPACITIES = [50, 160, 500, 1800, 6500, 24000, 90000, 300000];
+export const HOPPER_COSTS = [0, 55, 280, 1400, 6200, 24000, 85000, 260000];
 
-export const SPEED_MULTIPLIERS = [1.0, 1.2, 1.4, 1.65, 1.9, 2.2];
-export const SPEED_COSTS = [0, 50, 180, 600, 1800, 5000];
+export const SPEED_MULTIPLIERS = [1.0, 1.18, 1.38, 1.6, 1.85, 2.15];
+export const SPEED_COSTS = [0, 80, 320, 1200, 4500, 16000];
 
-export const RADIUS_BONUS_PER_LEVEL = 0.22; // +22% per level
-export const POWER_BONUS_PER_LEVEL = 0.35; // +35% sweep rate per level
+export const FILTER_COSTS = [0, 220, 1100, 4800, 18000, 65000]; // Lv 5 = Auto-Vent!
+export const CORN_BAIT_BASE_COST = 450;
 
-export const ZAMBONI_UNLOCK_COST = 1800;
-export const ZAMBONI_TURBO_COSTS = [1200, 3500, 9000];
-export const PNEUMATIC_UPLINK_COST = 3200;
+export const RADIUS_BONUS_PER_LEVEL = 0.2;
+export const POWER_BONUS_PER_LEVEL = 0.34;
 
-export const PORTABLE_CHUTE_BASE_COST = 300;
-export const CLUCK_VAC_BASE_COST = 280;
-export const CLUCK_VAC_SPEED_BASE_COST = 450;
-export const SUCTION_VENT_BASE_COST = 650;
+export const ZAMBONI_UNLOCK_COST = 7500;
+export const ZAMBONI_TURBO_COSTS = [4500, 16000, 52000, 160000];
+export const PNEUMATIC_UPLINK_COST = 15000;
+
+export const PORTABLE_CHUTE_BASE_COST = 550;
+export const CLUCK_VAC_BASE_COST = 480;
+export const CLUCK_VAC_SPEED_BASE_COST = 900;
+export const SUCTION_VENT_BASE_COST = 1400;
 
 export const ZONES: ZoneDef[] = [
   {
@@ -138,14 +163,18 @@ export const ZONES: ZoneDef[] = [
     height: 9,
     gridCols: 30,
     gridRows: 30,
-    targetFeathers: 1800,
+    targetFeathers: 4500,
     unlockCost: 0,
     unlockCleanPct: 0,
+    valveCount: 1,
+    hasTumbleweeds: false,
+    hasChickens: false,
+    hasHvacGusts: false,
     floorColor: '#4b5563',
     wallColor: '#374151',
     accentColor: '#f5c518',
-    variantWeights: { white: 0.94, clump: 0.06, golden: 0.0 },
-    description: 'Ground zero of Silo #7. Standard white broiler fluff ankle-deep around the intake bay.',
+    variantWeights: { white: 0.86, clump: 0.14, grease: 0, frost: 0, golden: 0 },
+    description: 'Ground zero of Silo #7. Seal the leaking intake valve with [F] so it stops spraying fluff!',
   },
   {
     id: 1,
@@ -156,14 +185,18 @@ export const ZONES: ZoneDef[] = [
     height: 10,
     gridCols: 36,
     gridRows: 34,
-    targetFeathers: 5200,
-    unlockCost: 600,
-    unlockCleanPct: 75,
+    targetFeathers: 16000,
+    unlockCost: 1800,
+    unlockCleanPct: 85,
+    valveCount: 2,
+    hasTumbleweeds: false,
+    hasChickens: true,
+    hasHvacGusts: true,
     floorColor: '#3f4c58',
     wallColor: '#2d3748',
     accentColor: '#38bdf8',
-    variantWeights: { white: 0.72, clump: 0.26, golden: 0.02 },
-    description: 'Stainless processing conveyors buried under dense Static-Clump feather drifts (2x value!).',
+    variantWeights: { white: 0.52, clump: 0.24, grease: 0.22, frost: 0, golden: 0.02 },
+    description: 'Oil-Soaked Grease feathers (clog filters fast!), HVAC gusts, and Rogue Escape Chickens!',
   },
   {
     id: 2,
@@ -174,14 +207,18 @@ export const ZONES: ZoneDef[] = [
     height: 12,
     gridCols: 40,
     gridRows: 38,
-    targetFeathers: 13500,
-    unlockCost: 3200,
-    unlockCleanPct: 75,
+    targetFeathers: 48000,
+    unlockCost: 9500,
+    unlockCleanPct: 85,
+    valveCount: 2,
+    hasTumbleweeds: true,
+    hasChickens: true,
+    hasHvacGusts: true,
     floorColor: '#475569',
     wallColor: '#1e293b',
     accentColor: '#22d3ee',
-    variantWeights: { white: 0.55, clump: 0.35, golden: 0.1 },
-    description: 'Sub-zero warehouse aisles packed with feather snowdrifts. Built for the Feather-Zamboni.',
+    variantWeights: { white: 0.34, clump: 0.22, grease: 0.14, frost: 0.24, golden: 0.06 },
+    description: 'Cryo-Frosted feather drifts (need Cyclone Tier 4 or Zamboni!) and rolling Static Tumbleweeds.',
   },
   {
     id: 3,
@@ -192,36 +229,132 @@ export const ZONES: ZoneDef[] = [
     height: 11,
     gridCols: 38,
     gridRows: 36,
-    targetFeathers: 24000,
-    unlockCost: 12000,
-    unlockCleanPct: 75,
+    targetFeathers: 120000,
+    unlockCost: 38000,
+    unlockCleanPct: 85,
+    valveCount: 3,
+    hasTumbleweeds: true,
+    hasChickens: true,
+    hasHvacGusts: true,
     floorColor: '#5c4033',
     wallColor: '#292524',
     accentColor: '#fbbf24',
-    variantWeights: { white: 0.25, clump: 0.35, golden: 0.4 },
-    description: 'The CEO’s private Golden Goose Silo also burst! Packed with 3x-value Golden Plumes.',
+    variantWeights: { white: 0.18, clump: 0.2, grease: 0.16, frost: 0.14, golden: 0.32 },
+    description: 'The CEO’s Golden Goose Silo burst! 4x-value Golden Plumes guarded by panicked prize hens.',
+  },
+  {
+    id: 4,
+    name: 'Zone 5: Sub-Basement Incinerator & Duct Maze',
+    shortName: '5 · Duct Maze',
+    width: 54,
+    depth: 52,
+    height: 11,
+    gridCols: 42,
+    gridRows: 40,
+    targetFeathers: 320000,
+    unlockCost: 145000,
+    unlockCleanPct: 85,
+    valveCount: 3,
+    hasTumbleweeds: true,
+    hasChickens: true,
+    hasHvacGusts: true,
+    floorColor: '#3b2f2f',
+    wallColor: '#1c1917',
+    accentColor: '#f97316',
+    variantWeights: { white: 0.14, clump: 0.18, grease: 0.38, frost: 0.12, golden: 0.18 },
+    description: 'Sweltering furnace ducts packed with heavy Grease drifts, Static Tumbleweeds, and violent gusts.',
+  },
+  {
+    id: 5,
+    name: 'Zone 6: The Mega-Silo Catwalk Dome',
+    shortName: '6 · Mega-Silo Dome',
+    width: 60,
+    depth: 58,
+    height: 15,
+    gridCols: 46,
+    gridRows: 44,
+    targetFeathers: 850000,
+    unlockCost: 480000,
+    unlockCleanPct: 85,
+    valveCount: 4,
+    hasTumbleweeds: true,
+    hasChickens: true,
+    hasHvacGusts: true,
+    floorColor: '#312e81',
+    wallColor: '#0f172a',
+    accentColor: '#f43f5e',
+    variantWeights: { white: 0.1, clump: 0.15, grease: 0.2, frost: 0.25, golden: 0.3 },
+    description: 'The colossal Master Silo atrium. Every hazard at once — seal all 4 valves to reclaim Plant #4!',
+  },
+];
+
+export interface PrestigePerkDef {
+  key: keyof PrestigePerks;
+  name: string;
+  maxRank: number;
+  baseCostGP: number;
+  flavor: string;
+  effectDesc: string;
+}
+
+export const PRESTIGE_PERKS: PrestigePerkDef[] = [
+  {
+    key: 'nepotism',
+    name: 'Executive Nepotism',
+    maxRank: 5,
+    baseCostGP: 1,
+    flavor: 'You are now the CEO’s "nephew." Every feather pays +50% more permanently.',
+    effectDesc: '+50% all feather cash value per rank',
+  },
+  {
+    key: 'teflonNozzles',
+    name: 'Teflon-Coated Nozzles',
+    maxRank: 4,
+    baseCostGP: 1,
+    flavor: 'Non-stick space coating shrugs off grease clog and frozen drifts.',
+    effectDesc: '-20% filter clog & +25% grease/frost power per rank',
+  },
+  {
+    key: 'bionicBots',
+    name: 'Bionic Cluck-Vacs',
+    maxRank: 4,
+    baseCostGP: 2,
+    flavor: 'Start every Silo Encore with free overclocked Roombas out of the gate.',
+    effectDesc: '+1 free starting Cluck-Vac & +35% bot speed per rank',
+  },
+  {
+    key: 'oshaBribery',
+    name: 'OSHA "Gift Basket" Fund',
+    maxRank: 3,
+    baseCostGP: 2,
+    flavor: 'Includes artisanal down pillows for Inspector Barnaby. Fines? What fines?',
+    effectDesc: '+50% OSHA bonus per rank & 0 fines on missed audits',
   },
 ];
 
 export const TRIGGERED_ANNOUNCEMENTS: Record<string, string> = {
   start:
-    'Attention Intern #409: Silo #7 has experienced an unscheduled moulting. Please use your HR-issued lint roller and bill overtime to nobody.',
+    'Attention Intern #409: Silo #7 has ruptured! Seal red Leaking Valves with [F] and vent your filter with [F] if it clogs!',
   zone2:
-    'Conveyor Hall unlocked! Reminder: Static-Clump feathers are worth 2x—do not pet them, they bite.',
+    'Conveyor Hall unlocked! Watch out for Oil-Soaked Grease (clogs filters!) and Rogue Escape Chickens — corral them with [F]!',
   zone3:
-    'Cold Storage open! Management recommends unlocking the Feather-Zamboni before frostbite voids your internship.',
+    'Cold Storage open! Cryo-Frosted drifts require Cyclone Tier 4 or the Feather-Zamboni. Vacuum rolling Static Tumbleweeds for bonus feathers!',
   zone4:
-    'Executive Penthouse breached! The CEO is golfing, so please vacuum his Golden Goose Plumes before he notices.',
+    'Executive Penthouse breached! Grab those 4x Golden Plumes before the CEO returns from his yacht.',
+  zone5:
+    'Sub-Basement Incinerator Maze unlocked! Extreme grease buildup & HVAC blowback gusts detected.',
+  zone6:
+    'FINAL WING: The Mega-Silo Catwalk Dome! Seal all 4 ruptured Master Valves to end The Great Moulting!',
   zamboni:
-    'Cluck-Master Z-9000 Feather-Zamboni keys issued! Press [E] to mount. Please avoid drifting into load-bearing columns.',
+    'Cluck-Master Z-9000 Feather-Zamboni keys issued! Press [E] to mount — smashes right through Cryo-Frost and shrugs off HVAC gusts!',
   uplink:
-    'Pneumatic Uplink online! Collected feathers now beam directly to the baling press for instant cash.',
+    'Pneumatic Uplink online! Collected feathers now beam straight to the baling press for instant cash.',
   bot:
     'Cluck-Vac Roomba deployed! Its googly eyes are strictly for morale and have zero navigational value.',
   pillow:
-    'Luxury Pillow Press online! Guests at 5-star hotels will never know these came off Loading Dock concrete.',
+    'Luxury Pillow Press online! 5-star hotel guests will never know these came off Loading Dock concrete.',
   victory:
-    'INCREDIBLE! 100% of Plant #4 is spotless! OSHA has downgraded our fines from "Felony" to "Sternly Worded Email."',
+    'PLANT #4 SPOTLESS! All 6 wings reclaimed! Trigger a Silo Encore to earn Golden Plume Points for permanent Prestige Perks!',
 };
 
 export const AMBIENT_ANNOUNCEMENTS: PAAnnouncement[] = [
@@ -231,15 +364,15 @@ export const AMBIENT_ANNOUNCEMENTS: PAAnnouncement[] = [
   },
   {
     id: 'a2',
-    text: 'Memo from Accounting: Every feather you recover is worth $1. Every feather you sneeze out is a payroll deduction.',
+    text: 'Memo from Maintenance: Red Leaking Valves will keep refilling the room until you walk up and press [F] to weld them!',
   },
   {
     id: 'a3',
-    text: 'Attention: Whoever named the shop-vac "Suck-a-Duck" has been promoted to VP of Branding.',
+    text: 'Tip: Vacuum sputtering? Press [F] to vent your clogged filter, or buy Self-Cleaning Filters in [TAB]!',
   },
   {
     id: 'a4',
-    text: 'HR Update: Free pizza Friday has been replaced by "Bring Your Own Dust Mask Tuesday."',
+    text: 'HR Update: Corraling escaped factory chickens with [F] pays a generous bounty. Do not name them.',
   },
   {
     id: 'a5',
@@ -247,38 +380,38 @@ export const AMBIENT_ANNOUNCEMENTS: PAAnnouncement[] = [
   },
   {
     id: 'a6',
-    text: 'The OSHA Inspector is in the parking lot. Quick—upgrade the Baling Press and tell him it is "modern art."',
+    text: 'Inspector Barnaby conducts random OSHA Spot-Inspections! Pass them for a 2x Feather Value Surge.',
   },
   {
     id: 'a7',
-    text: 'Reminder: Cluck-Vac bots are legally classified as unpaid interns and do not require lunch breaks.',
-  },
-  {
-    id: 'a8',
-    text: 'Fun Fact: 10,000 feathers compressed at 400 PSI technically qualifies as a "firm" hotel pillow.',
+    text: 'Reminder: Rolling Static Tumbleweeds drop feathers everywhere — vacuum them up for a huge bonus burst!',
   },
 ];
 
 export function getRadiusUpgradeCost(level: number): number {
-  return Math.round(60 * Math.pow(2.15, level));
+  return Math.round(95 * Math.pow(2.25, level));
 }
 
 export function getPowerUpgradeCost(level: number): number {
-  return Math.round(75 * Math.pow(2.2, level));
+  return Math.round(120 * Math.pow(2.3, level));
 }
 
 export function getPortableChuteCost(owned: number): number {
-  return Math.round(PORTABLE_CHUTE_BASE_COST * Math.pow(2.1, owned));
+  return Math.round(PORTABLE_CHUTE_BASE_COST * Math.pow(2.2, owned));
+}
+
+export function getCornBaitCost(owned: number): number {
+  return Math.round(CORN_BAIT_BASE_COST * Math.pow(2.1, owned));
 }
 
 export function getCluckVacCost(count: number): number {
-  return Math.round(CLUCK_VAC_BASE_COST * Math.pow(1.55, count));
+  return Math.round(CLUCK_VAC_BASE_COST * Math.pow(1.65, count));
 }
 
 export function getCluckVacSpeedCost(level: number): number {
-  return Math.round(CLUCK_VAC_SPEED_BASE_COST * Math.pow(2.2, level));
+  return Math.round(CLUCK_VAC_SPEED_BASE_COST * Math.pow(2.3, level));
 }
 
 export function getSuctionVentCost(count: number): number {
-  return Math.round(SUCTION_VENT_BASE_COST * Math.pow(1.75, count));
+  return Math.round(SUCTION_VENT_BASE_COST * Math.pow(1.85, count));
 }

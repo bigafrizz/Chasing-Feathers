@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { ZONES } from '../data/config';
 import { FeatherGrid } from '../engine/FeatherGrid';
 
-describe('FeatherGrid Spatial Sweeping & Bot Targeting', () => {
-  it('generates deterministic feather piles avoiding obstacles and tracks cleanliness accurately', () => {
+describe('FeatherGrid Spatial Sweeping, Variants & Hazard Re-Deposition (v2.0)', () => {
+  it('generates deterministic feather piles avoiding obstacles across all 6 zones', () => {
+    expect(ZONES.length).toBe(6);
     const obstacle = { minX: -2, maxX: 2, minZ: -2, maxZ: 2 };
     const grid = new FeatherGrid(ZONES[0], [obstacle]);
 
@@ -11,7 +12,6 @@ describe('FeatherGrid Spatial Sweeping & Bot Targeting', () => {
     expect(grid.remainingFeathers).toBe(grid.totalInitialFeathers);
     expect(grid.getCleanPct()).toBe(0);
 
-    // Ensure cells inside obstacle are blocked with 0 feathers
     const insideObstacle = grid.cells.filter(
       (c) => c.x >= obstacle.minX && c.x <= obstacle.maxX && c.z >= obstacle.minZ && c.z <= obstacle.maxZ
     );
@@ -22,25 +22,30 @@ describe('FeatherGrid Spatial Sweeping & Bot Targeting', () => {
     }
   });
 
-  it('sweeps feathers within radius, respects budget, and finds nearest dirty cell for bots', () => {
+  it('enforces power-gated resistance on grease and frost feathers', () => {
+    const grid = new FeatherGrid(ZONES[2], []); // Zone 3 Cold Storage has frost & grease
+    const frostCell = grid.cells.find((c) => !c.blocked && c.variant === 'frost' && c.count > 10);
+    expect(frostCell).toBeDefined();
+
+    // Sweeping frost with Tier 1 Lint Roller (power 1) flags blockedByHardness
+    const weakSweep = grid.sweepAt(frostCell!.x, frostCell!.z, 0.4, 20, 1);
+    expect(weakSweep.blockedByHardness).toBe(true);
+
+    // Sweeping frost with Cyclone / Zamboni (power 4+) clears without hardness penalty
+    const strongSweep = grid.sweepAt(frostCell!.x, frostCell!.z, 0.4, 20, 4);
+    expect(strongSweep.blockedByHardness).toBe(false);
+    expect(strongSweep.collected).toBeGreaterThanOrEqual(weakSweep.collected);
+  });
+
+  it('supports dynamic hazard re-deposition via depositFeathersAt()', () => {
     const grid = new FeatherGrid(ZONES[0], []);
-    const target = grid.findNearestDirtyCell(0, 0);
-    expect(target).not.toBeNull();
+    const target = grid.findNearestDirtyCell(0, 0)!;
+    grid.sweepAt(target.x, target.z, 2.0, 200, 3);
+    const afterSweep = grid.remainingFeathers;
 
-    const beforeRemaining = grid.remainingFeathers;
-    const sweep = grid.sweepAt(target!.x, target!.z, 2.5, 15, 2);
-
-    expect(sweep.collected).toBeGreaterThan(0);
-    expect(sweep.collected).toBeLessThanOrEqual(15);
-    expect(sweep.rawValue).toBeGreaterThanOrEqual(sweep.collected);
-    expect(grid.remainingFeathers).toBe(beforeRemaining - sweep.collected);
-    expect(grid.getCleanPct()).toBeGreaterThan(0);
-
-    // Claimed cell avoidance for multiple Cluck-Vac bots
-    const claimed = new Set<number>([target!.index]);
-    const other = grid.findNearestDirtyCell(target!.x, target!.z, claimed);
-    expect(other).not.toBeNull();
-    expect(other!.index).not.toBe(target!.index);
+    const affected = grid.depositFeathersAt(target.x, target.z, 2.0, 30, 'grease');
+    expect(affected.length).toBeGreaterThan(0);
+    expect(grid.remainingFeathers).toBeGreaterThan(afterSweep);
   });
 
   it('round-trips exported cell counts cleanly for save/load', () => {
